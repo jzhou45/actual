@@ -7,8 +7,7 @@ import {
   calculateTimeRange,
   getFullFutureRange,
   getLatestRange,
-  validateEnd,
-  validateStart,
+  snapRangeToInterval,
 } from './reportRanges';
 
 // In test mode, monthUtils.currentMonth() returns '2017-01'
@@ -243,121 +242,72 @@ describe('boundMonthRange', () => {
   });
 });
 
-describe('Quarterly range validation', () => {
-  it('starts a range on the first day of the chosen quarter', () => {
-    expect(
-      validateStart(
-        '2016-01-01',
-        '2016-12-31',
-        '2016-04',
-        '2016-12-31',
-        'Quarterly',
-      ),
-    ).toEqual(['2016-04-01', '2016-12-31', 'static']);
-  });
-
-  it('ends a range on the last day of the chosen quarter', () => {
-    expect(
-      validateEnd(
-        '2016-01-01',
-        '2016-12-31',
-        '2016-01-01',
-        '2016-04',
-        'Quarterly',
-      ),
-    ).toEqual(['2016-01-01', '2016-06-30', 'static']);
-  });
-
-  it('keeps From when To moves before it on whole-quarter bounds', () => {
-    expect(
-      validateStart(
-        '2010-01-01',
-        '2016-12-31',
-        '2014-07',
-        '2014-06-30',
-        'Quarterly',
-      ),
-    ).toEqual(['2014-07-01', '2015-06-30', 'static']);
-  });
-
-  it('keeps To when From moves after it on whole-quarter bounds', () => {
-    expect(
-      validateEnd(
-        '2010-01-01',
-        '2016-12-31',
-        '2014-07-01',
-        '2014-04',
-        'Quarterly',
-      ),
-    ).toEqual(['2013-07-01', '2014-06-30', 'static']);
-  });
-});
-
-describe('same-period range validation', () => {
+// In test mode, monthUtils.currentDay() returns '2017-01-01'
+describe('snapRangeToInterval', () => {
   it.each([
-    ['Monthly', '2016-04-01', '2016-04', '2016-04-30'],
-    ['Quarterly', '2016-04-01', '2016-04', '2016-06-30'],
-    ['Yearly', '2016-01-01', '2016', '2016-12-31'],
-  ])(
-    'keeps From when %s To is the same period',
-    (interval, start, end, expectedEnd) => {
-      expect(
-        validateEnd('2015-01-01', '2016-12-31', start, end, interval),
-      ).toEqual([start, expectedEnd, 'static']);
-    },
-  );
-});
-
-describe('Weekly range validation', () => {
-  it('ends a range on the last day of the chosen week', () => {
+    ['Daily', '2016-05-11', '2016-08-17'],
+    ['Weekly', '2016-05-09', '2016-08-21'],
+    ['Monthly', '2016-05-01', '2016-08-31'],
+    ['Quarterly', '2016-04-01', '2016-09-30'],
+    ['Yearly', '2016-01-01', '2016-12-31'],
+  ])('snaps a %s range to whole intervals', (interval, start, end) => {
     expect(
-      validateEnd(
-        '2016-01-01',
-        '2016-12-31',
-        '2016-12-05',
-        '2016-12-12',
-        'Weekly',
+      snapRangeToInterval(
+        '2015-01-01',
+        '2016-05-11',
+        '2016-08-17',
+        interval,
         '1',
       ),
-    ).toEqual(['2016-12-05', '2016-12-18', 'static']);
+    ).toEqual([start, end, 'static']);
+  });
+
+  it('snaps month-shaped picks to whole months', () => {
+    expect(
+      snapRangeToInterval('2015-01-01', '2016-02', '2016-02', 'Monthly'),
+    ).toEqual(['2016-02-01', '2016-02-29', 'static']);
   });
 
   it('uses the first day of the week preference', () => {
     expect(
-      validateEnd(
-        '2016-01-01',
-        '2016-12-31',
-        '2016-12-04',
-        '2016-12-11',
+      snapRangeToInterval(
+        '2015-01-01',
+        '2016-05-11',
+        '2016-08-17',
         'Weekly',
         '0',
       ),
-    ).toEqual(['2016-12-04', '2016-12-17', 'static']);
+    ).toEqual(['2016-05-08', '2016-08-20', 'static']);
   });
 
-  it('keeps From when To moves before it on whole-week bounds', () => {
-    expect(
-      validateStart(
-        '2015-01-01',
-        '2016-12-31',
-        '2016-01-04',
-        '2015-12-27',
-        'Weekly',
-        '1',
-      ),
-    ).toEqual(['2016-01-04', '2016-07-03', 'static']);
-  });
+  it.each(['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Yearly'])(
+    'raises a %s start to the earliest transaction',
+    interval => {
+      const [start] = snapRangeToInterval(
+        '2016-05-11',
+        '2016-05-11',
+        '2016-08-17',
+        interval,
+      );
 
-  it('keeps To when From moves after it on whole-week bounds', () => {
-    expect(
-      validateEnd(
-        '2015-01-01',
-        '2016-12-31',
-        '2016-07-04',
-        '2016-06-27',
-        'Weekly',
-        '1',
-      ),
-    ).toEqual(['2016-01-04', '2016-07-03', 'static']);
+      expect(start).toBe('2016-05-11');
+    },
+  );
+
+  it.each([
+    ['Daily', '2017-01-01'],
+    ['Weekly', '2017-01-01'],
+    ['Monthly', '2017-01-31'],
+    ['Quarterly', '2017-01-31'],
+    ['Yearly', '2017-01-01'],
+  ])('caps a %s end', (interval, expectedEnd) => {
+    const [, end] = snapRangeToInterval(
+      '2015-01-01',
+      '2016-05-11',
+      '2017-02-15',
+      interval,
+    );
+
+    expect(end).toBe(expectedEnd);
   });
 });
