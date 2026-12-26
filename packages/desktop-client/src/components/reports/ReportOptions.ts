@@ -328,7 +328,7 @@ export const ReportOptions = {
 // only intervals whose ordering a date-format preference can disagree with.
 // Monthly ("MMM ''yy"), Quarterly ("QQQ ''yy") and Yearly ("yyyy") are
 // unambiguous either way.
-const dayLevelIntervals = new Set(['Daily', 'Weekly']);
+export const dayLevelIntervals = new Set(['Daily', 'Weekly']);
 
 /**
  * The display format for an interval's labels, following the user's date

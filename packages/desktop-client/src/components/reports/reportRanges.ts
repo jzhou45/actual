@@ -2,118 +2,47 @@ import * as monthUtils from '@actual-app/core/shared/months';
 import type { TimeFrame } from '@actual-app/core/types/models';
 import type { SyncedPrefs } from '@actual-app/core/types/prefs';
 
-export function validateStart(
+export function snapRangeToInterval(
   earliest: string,
-  latest: string,
   start: string,
   end: string,
-  interval?: string,
+  interval: string,
   firstDayOfWeekIdx?: SyncedPrefs['firstDayOfWeekIdx'],
-): [string, string, TimeFrame['mode']] {
-  let dateStart: string;
-  let fallbackEnd: string;
-  switch (interval) {
-    case 'Monthly':
-      dateStart = start + '-01';
-      fallbackEnd = monthUtils.addDays(dateStart, 180);
-      break;
-    case 'Quarterly':
-      dateStart = start + '-01';
-      // The chosen quarter and the three after it, ending on a quarter boundary
-      fallbackEnd = monthUtils.getMonthEnd(
-        monthUtils.getQuarterEnd(monthUtils.addMonths(start, 9)) + '-01',
-      );
-      break;
-    case 'Yearly':
-      dateStart = start + '-01-01';
-      fallbackEnd = monthUtils.addDays(dateStart, 1095);
-      break;
-    case 'Weekly':
-      dateStart = start;
-      fallbackEnd = monthUtils.getWeekEnd(
-        monthUtils.addDays(dateStart, 180),
-        firstDayOfWeekIdx,
-      );
-      break;
-    case 'Daily':
-      dateStart = start;
-      fallbackEnd = monthUtils.addDays(dateStart, 6);
-      break;
-    default:
-      dateStart = start;
-      fallbackEnd = monthUtils.addDays(dateStart, 180);
-      break;
-  }
+): [string, string, 'static'] {
+  let dateStart = start;
+  let dateEnd = end;
+  let latest = monthUtils.currentDay();
 
-  // Compare full dates: `start` may be a shorter month or year key.
-  if (end < dateStart) {
-    end = fallbackEnd;
-  }
-  return boundedRange(
-    earliest,
-    latest,
-    dateStart,
-    interval ? end : monthUtils.monthFromDate(end),
-    interval,
-    firstDayOfWeekIdx,
-  );
-}
-
-export function validateEnd(
-  earliest: string,
-  latest: string,
-  start: string,
-  end: string,
-  interval?: string,
-  firstDayOfWeekIdx?: SyncedPrefs['firstDayOfWeekIdx'],
-): [string, string, TimeFrame['mode']] {
-  let dateEnd: string;
-  let fallbackStart: string;
   switch (interval) {
-    case 'Monthly':
-      dateEnd = monthUtils.getMonthEnd(end + '-01');
-      fallbackStart = monthUtils.subDays(dateEnd, 180);
-      break;
-    case 'Quarterly':
-      dateEnd = monthUtils.getMonthEnd(monthUtils.getQuarterEnd(end) + '-01');
-      // The chosen quarter and the three before it, starting on a quarter boundary
-      fallbackStart =
-        monthUtils.getQuarterStart(monthUtils.subMonths(end, 9)) + '-01';
-      break;
-    case 'Yearly':
-      dateEnd = end + '-12-31';
-      fallbackStart = monthUtils.subDays(dateEnd, 1095);
-      break;
     case 'Weekly':
-      // The picked value is the first day of the week; include the whole week.
+      dateStart = monthUtils.weekFromDate(start, firstDayOfWeekIdx);
       dateEnd = monthUtils.getWeekEnd(end, firstDayOfWeekIdx);
-      fallbackStart = monthUtils.weekFromDate(
-        monthUtils.subDays(dateEnd, 180),
-        firstDayOfWeekIdx,
-      );
       break;
-    case 'Daily':
-      dateEnd = end;
-      fallbackStart = monthUtils.subDays(dateEnd, 6);
+    case 'Monthly':
+      dateStart = monthUtils.firstDayOfMonth(start);
+      dateEnd = monthUtils.getMonthEnd(end);
+      latest = monthUtils.getMonthEnd(latest);
+      break;
+    case 'Quarterly':
+      dateStart = monthUtils.getQuarterStart(start) + '-01';
+      dateEnd = monthUtils.getMonthEnd(monthUtils.getQuarterEnd(end) + '-01');
+      latest = monthUtils.getMonthEnd(latest);
+      break;
+    case 'Yearly':
+      dateStart = monthUtils.getYear(start) + '-01-01';
+      dateEnd = monthUtils.getYear(end) + '-12-31';
       break;
     default:
-      dateEnd = end;
-      fallbackStart = monthUtils.subDays(dateEnd, 180);
       break;
   }
 
-  // Compare full dates: `end` may be a shorter month or year key.
-  if (start > dateEnd) {
-    start = fallbackStart;
+  if (dateEnd > latest) {
+    dateEnd = latest;
   }
-  return boundedRange(
-    earliest,
-    latest,
-    interval ? start : monthUtils.monthFromDate(start),
-    dateEnd,
-    interval,
-    firstDayOfWeekIdx,
-  );
+  if (dateStart < earliest) {
+    dateStart = earliest;
+  }
+  return [dateStart, dateEnd, 'static'];
 }
 
 export function validateRange(
@@ -168,43 +97,6 @@ export function boundMonthRangeFromDates(
     monthUtils.getMonth(start),
     monthUtils.getMonth(end),
   );
-}
-
-function boundedRange(
-  earliest: string,
-  latest: string,
-  start: string,
-  end: string,
-  interval?: string,
-  _firstDayOfWeekIdx?: SyncedPrefs['firstDayOfWeekIdx'],
-): [string, string, 'static'] {
-  switch (interval) {
-    case 'Daily':
-      latest = monthUtils.currentDay();
-      break;
-    case 'Weekly':
-      // For weekly views, clamp to today so the current (ongoing) week is included
-      // and reflects data up to the current day.
-      latest = monthUtils.currentDay();
-      break;
-    case 'Monthly':
-    case 'Quarterly':
-      latest = monthUtils.getMonthEnd(monthUtils.currentDay());
-      break;
-    case 'Yearly':
-      latest = monthUtils.currentDay();
-      break;
-    default:
-      break;
-  }
-
-  if (end > latest) {
-    end = latest;
-  }
-  if (start < earliest) {
-    start = earliest;
-  }
-  return [start, end, 'static'];
 }
 
 export function getSpecificRange(

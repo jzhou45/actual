@@ -41,7 +41,6 @@ import { LoadingIndicator } from '#components/reports/LoadingIndicator';
 import { ReportLegend } from '#components/reports/ReportLegend';
 import {
   defaultReport,
-  getIntervalFormat,
   ReportOptions,
 } from '#components/reports/ReportOptions';
 import type { dateRangeProps } from '#components/reports/ReportOptions';
@@ -54,13 +53,12 @@ import { createCustomSpreadsheet } from '#components/reports/spreadsheets/custom
 import { createGroupedSpreadsheet } from '#components/reports/spreadsheets/grouped-spreadsheet';
 import { normalizeTagScope } from '#components/reports/tagScope';
 import { useReport } from '#components/reports/useReport';
-import { calculateHasWarning, fromDateRepr } from '#components/reports/util';
+import { calculateHasWarning } from '#components/reports/util';
 import { useAccountGroups } from '#hooks/useAccountGroups';
 import { useAccounts } from '#hooks/useAccounts';
 import { useCategories } from '#hooks/useCategories';
 import { useDateFormat } from '#hooks/useDateFormat';
 import { useFormat } from '#hooks/useFormat';
-import { useLocale } from '#hooks/useLocale';
 import { useLocalPref } from '#hooks/useLocalPref';
 import { useNavigate } from '#hooks/useNavigate';
 import { usePayees } from '#hooks/usePayees';
@@ -146,7 +144,6 @@ function CustomReportInner({
   report: initialReport,
   budgetType,
 }: CustomReportInnerProps) {
-  const locale = useLocale();
   const { t } = useTranslation();
   const format = useFormat();
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
@@ -192,13 +189,6 @@ function CustomReportInner({
     ...combine,
     ...session,
   };
-
-  const [allIntervals, setAllIntervals] = useState<
-    Array<{
-      name: string;
-      pretty: string;
-    }>
-  >([]);
 
   // Complex category conditions are:
   // - conditions with multiple "category" fields
@@ -340,78 +330,6 @@ function CustomReportInner({
     },
   );
 
-  const onSetAllIntervals = useEffectEvent(
-    async (
-      earliestTransactionDate: TransactionEntity['date'],
-      latestTransactionDate: TransactionEntity['date'],
-      interval: CustomReportEntity['interval'],
-    ) => {
-      const fromDate =
-        interval === 'Weekly'
-          ? 'dayFromDate'
-          : (((ReportOptions.intervalMap.get(interval) || 'Day').toLowerCase() +
-              'FromDate') as
-              | 'dayFromDate'
-              | 'monthFromDate'
-              | 'quarterFromDate'
-              | 'yearFromDate');
-
-      const earliestInterval =
-        interval === 'Weekly'
-          ? monthUtils.weekFromDate(
-              fromDateRepr(earliestTransactionDate),
-              firstDayOfWeekIdx,
-            )
-          : monthUtils[fromDate](fromDateRepr(earliestTransactionDate));
-
-      const latestInterval =
-        interval === 'Weekly'
-          ? monthUtils.weekFromDate(
-              fromDateRepr(latestTransactionDate),
-              firstDayOfWeekIdx,
-            )
-          : monthUtils[fromDate](fromDateRepr(latestTransactionDate));
-
-      const currentInterval =
-        interval === 'Weekly'
-          ? monthUtils.currentWeek(firstDayOfWeekIdx)
-          : interval === 'Daily'
-            ? monthUtils.currentDay()
-            : interval === 'Yearly'
-              ? monthUtils.currentYear()
-              : interval === 'Quarterly'
-                ? monthUtils.currentQuarter()
-                : monthUtils.currentMonth();
-
-      const maxInterval =
-        latestInterval > currentInterval ? latestInterval : currentInterval;
-
-      const allIntervals =
-        interval === 'Weekly'
-          ? monthUtils.weekRangeInclusive(
-              earliestInterval,
-              maxInterval,
-              firstDayOfWeekIdx,
-            )
-          : monthUtils[
-              ReportOptions.intervalRange.get(interval) || 'rangeInclusive'
-            ](earliestInterval, maxInterval);
-
-      const allIntervalsMap = allIntervals
-        .map((inter: string) => ({
-          name: inter,
-          pretty: monthUtils.format(
-            inter,
-            getIntervalFormat(interval, dateFormat),
-            locale,
-          ),
-        }))
-        .reverse();
-
-      setAllIntervals(allIntervalsMap);
-    },
-  );
-
   const onSetStartAndEndDates = useEffectEvent(
     (
       earliestTransactionDate: TransactionEntity['date'],
@@ -447,11 +365,6 @@ function CustomReportInner({
       setEarliestTransactionDate(earliestTransactionDate);
       setLatestTransactionDate(latestTransactionDate);
 
-      void onSetAllIntervals(
-        earliestTransactionDate,
-        latestTransactionDate,
-        interval,
-      );
       onSetStartAndEndDates(
         earliestTransactionDate,
         latestTransactionDate,
@@ -471,10 +384,6 @@ function CustomReportInner({
     report.conditionsOp,
     includeCurrentInterval,
     savedStatus,
-    // onSetAllIntervals formats the interval labels with the date preference,
-    // and being an effect event it reads it without re-triggering -- so the
-    // labels would stay stale until another dependency happened to change.
-    dateFormat,
   ]);
 
   useEffect(() => {
@@ -658,7 +567,7 @@ function CustomReportInner({
     }
   }, [setViewLegendPref, setViewLabelsPref, mode, graphType]);
 
-  if (allIntervals.length === 0) {
+  if (earliestTransactionDate === '') {
     return null;
   }
 
@@ -919,7 +828,6 @@ function CustomReportInner({
             categories={categories}
             tags={tags}
             dateRangeLine={dateRangeLine}
-            allIntervals={allIntervals}
             setDateRange={setDateRange}
             setGraphType={setGraphType}
             setGroupBy={setGroupBy}

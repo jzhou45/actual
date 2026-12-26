@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
+import { DateRangePicker } from '@actual-app/components/date-range-picker';
 import { Menu } from '@actual-app/components/menu';
 import { ModeButton } from '@actual-app/components/mode-button';
 import { Popover } from '@actual-app/components/popover';
@@ -27,15 +28,16 @@ import type {
 import type { SyncedPrefs } from '@actual-app/core/types/prefs';
 
 import { Information } from '#components/alerts';
+import { getFirstDayOfWeek } from '#components/select/getFirstDayOfWeek';
 import { useDateFormat } from '#hooks/useDateFormat';
-import { useLocale } from '#hooks/useLocale';
+import { useLanguage } from '#hooks/useLocale';
 
 import { CategorySelector } from './CategorySelector';
 import { defaultsList, disabledList } from './disabledList';
 import { getLiveRange } from './getLiveRange';
-import { getIntervalFormat, ReportOptions } from './ReportOptions';
+import { dayLevelIntervals, ReportOptions } from './ReportOptions';
 import type { dateRangeProps } from './ReportOptions';
-import { validateEnd, validateStart } from './reportRanges';
+import { snapRangeToInterval } from './reportRanges';
 import { setSessionReport } from './setSessionReport';
 import { TagScopeSelector } from './TagScopeSelector';
 
@@ -45,7 +47,6 @@ type ReportSidebarProps = {
   categories: { list: CategoryEntity[]; grouped: CategoryGroupEntity[] };
   tags: TagEntity[];
   dateRangeLine: number;
-  allIntervals: { name: string; pretty: string }[];
   setDateRange: (value: CustomReportEntity['dateRange']) => void;
   setGraphType: (value: CustomReportEntity['graphType']) => void;
   setGroupBy: (value: CustomReportEntity['groupBy']) => void;
@@ -90,7 +91,6 @@ export function ReportSidebar({
   categories,
   tags,
   dateRangeLine,
-  allIntervals,
   setDateRange,
   setGraphType,
   setGroupBy,
@@ -119,7 +119,7 @@ export function ReportSidebar({
   isComplexCategoryCondition = false,
 }: ReportSidebarProps) {
   const { t } = useTranslation();
-  const locale = useLocale();
+  const language = useLanguage();
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -245,16 +245,11 @@ export function ReportSidebar({
         setSessionReport('dateRange', range);
         setDateRange(range);
       }
-      // Widen static dates to whole weeks so the range matches the weeks
-      // shown in From and To, bounded the same way as picking a To week.
+      // Widen static dates to whole weeks to match the weekly buckets.
       onChangeDates(
-        ...validateEnd(
+        ...snapRangeToInterval(
           earliestTransaction,
-          latestTransaction,
-          monthUtils.weekFromDate(
-            customReportItems.startDate,
-            firstDayOfWeekIdx,
-          ),
+          customReportItems.startDate,
           customReportItems.endDate,
           cond,
           firstDayOfWeekIdx,
@@ -293,12 +288,10 @@ export function ReportSidebar({
         ?.disableSort ??
         false));
 
-  // A weekly end date is the last day of its week, but the options list the
-  // first day of each week.
-  const endIntervalValue =
-    customReportItems.interval === 'Weekly'
-      ? monthUtils.weekFromDate(customReportItems.endDate, firstDayOfWeekIdx)
-      : customReportItems.endDate;
+  const isDayInterval = dayLevelIntervals.has(customReportItems.interval);
+  const today = monthUtils.currentDay();
+  // A future-dated first transaction must not put the minimum past the maximum.
+  const minDate = earliestTransaction < today ? earliestTransaction : today;
 
   const isIncludeCurrentDisabled =
     customReportItems.isDateStatic ||
@@ -682,72 +675,55 @@ export function ReportSidebar({
               )}
           </View>
         ) : (
-          <>
-            <View
-              style={{
-                flexDirection: 'row',
-                padding: 5,
-                alignItems: 'center',
+          <View
+            style={{
+              flexDirection: 'row',
+              padding: 5,
+              alignItems: 'center',
+            }}
+          >
+            <DateRangePicker
+              start={
+                isDayInterval
+                  ? customReportItems.startDate
+                  : monthUtils.getMonth(customReportItems.startDate)
+              }
+              end={
+                isDayInterval
+                  ? customReportItems.endDate
+                  : monthUtils.getMonth(customReportItems.endDate)
+              }
+              granularities={isDayInterval ? ['day'] : ['month']}
+              minDate={minDate}
+              maxDate={today}
+              firstDayOfWeek={getFirstDayOfWeek(firstDayOfWeekIdx)}
+              locale={language}
+              formatDayLabel={date => monthUtils.format(date, dateFormat)}
+              labels={{
+                selectBy: t('Select by'),
+                quickSelect: t('Quick select'),
+                month: t('Month'),
+                day: t('Day'),
+                previous: t('Previous'),
+                next: t('Next'),
+                previousMonth: t('Previous month'),
+                nextMonth: t('Next month'),
+                year: t('Year'),
+                dateRange: t('Date range'),
               }}
-            >
-              <Text style={{ width: 50, textAlign: 'right', marginRight: 5 }}>
-                <Trans>From:</Trans>
-              </Text>
-              <Select
-                onChange={newValue =>
-                  onChangeDates(
-                    ...validateStart(
-                      earliestTransaction,
-                      latestTransaction,
-                      newValue,
-                      customReportItems.endDate,
-                      customReportItems.interval,
-                      firstDayOfWeekIdx,
-                    ),
-                  )
-                }
-                value={customReportItems.startDate}
-                defaultLabel={monthUtils.format(
-                  customReportItems.startDate,
-                  getIntervalFormat(customReportItems.interval, dateFormat),
-                  locale,
-                )}
-                options={allIntervals.map(({ name, pretty }) => [name, pretty])}
-              />
-            </View>
-            <View
-              style={{
-                flexDirection: 'row',
-                padding: 5,
-                alignItems: 'center',
-              }}
-            >
-              <Text style={{ width: 50, textAlign: 'right', marginRight: 5 }}>
-                <Trans>To:</Trans>
-              </Text>
-              <Select
-                onChange={newValue =>
-                  onChangeDates(
-                    ...validateEnd(
-                      earliestTransaction,
-                      latestTransaction,
-                      customReportItems.startDate,
-                      newValue,
-                      customReportItems.interval,
-                      firstDayOfWeekIdx,
-                    ),
-                  )
-                }
-                value={endIntervalValue}
-                defaultLabel={monthUtils.format(
-                  endIntervalValue,
-                  getIntervalFormat(customReportItems.interval, dateFormat),
-                  locale,
-                )}
-                options={allIntervals.map(({ name, pretty }) => [name, pretty])}
-              />
-            </View>
-          </>
+              onChangeDates={(start, end) =>
+                onChangeDates(
+                  ...snapRangeToInterval(
+                    earliestTransaction,
+                    start,
+                    end,
+                    customReportItems.interval,
+                    firstDayOfWeekIdx,
+                  ),
+                )
+              }
+            />
+          </View>
         )}
         <View
           style={{
